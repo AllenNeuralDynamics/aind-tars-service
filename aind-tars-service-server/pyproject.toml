@@ -21,7 +21,6 @@ dependencies = [
     'aind-settings-utils>=0.1.0',
     'fastapi[standard]>=0.114.0',
     'azure-identity>=1.15.0',
-    'fastapi-cache2[redis]>=0.2.2',
     'httpx',
     'python-json-logger',
     'PyYAML'
@@ -94,7 +93,7 @@ fail-under = 100
 asyncio_mode="auto"
 asyncio_default_fixture_loop_scope="function"
 env = [
-    "TARS_TENANT_ID=tenant_id",
+    "TARS_TENANT_ID=tenant-id",
     "TARS_CLIENT_ID=client_id",
     "TARS_CLIENT_SECRET=client_secret",
     "TARS_SCOPE=http://example.com/scope",
