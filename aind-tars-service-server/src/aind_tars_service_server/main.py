@@ -7,7 +7,6 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.routing import APIRoute
 from fastapi_cache import FastAPICache
 from fastapi_cache.backends.inmemory import InMemoryBackend
 from fastapi_cache.backends.redis import RedisBackend
@@ -77,10 +76,4 @@ app.add_middleware(
     allow_methods=["GET"],
     allow_headers=["*"],
 )
-# Clean up the methods names that is generated in the client code. Set
-# them on the router before including it, since some FastAPI versions copy
-# the routes into the app and app.routes doesn't list them in others.
-for route in router.routes:
-    if isinstance(route, APIRoute):
-        route.operation_id = route.name
 app.include_router(router)

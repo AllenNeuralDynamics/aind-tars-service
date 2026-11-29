@@ -27,6 +27,7 @@ router = APIRouter()
     response_description="Return HTTP Status Code 200 (OK)",
     status_code=status.HTTP_200_OK,
     response_model=HealthCheck,
+    operation_id="get_health",
 )
 async def get_health() -> HealthCheck:
     """
@@ -64,6 +65,7 @@ async def get_access_token() -> str:
 @router.get(
     "/viral_prep_lots",
     response_model=List[PrepLotData],
+    operation_id="get_viral_prep_lots",
 )
 async def get_viral_prep_lots(
     request: Request,
@@ -133,6 +135,7 @@ async def get_viral_prep_lots(
 @router.get(
     "/molecules",
     response_model=List[MoleculeData],
+    operation_id="get_molecules",
 )
 async def get_molecules(
     request: Request,
@@ -201,6 +204,7 @@ async def get_molecules(
 @router.get(
     "/viruses",
     response_model=List[VirusData],
+    operation_id="get_viruses",
 )
 async def get_viruses(
     request: Request,
