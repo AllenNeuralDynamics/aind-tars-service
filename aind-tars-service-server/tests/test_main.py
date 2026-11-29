@@ -1,6 +1,7 @@
 """Module to test main app"""
 
 import pytest
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from redis.asyncio.retry import Retry
 from redis.exceptions import ConnectionError, TimeoutError
@@ -26,6 +27,21 @@ class TestMain:
         """Tests client is instantiated correctly when redis_url None."""
         response = client.get("/healthcheck")
         assert 200 == response.status_code
+
+    def test_operation_ids_are_route_names(self, client: TestClient):
+        """Tests the OpenAPI operation ids, which the generated clients use
+        as method names, are the route function names."""
+        from aind_tars_service_server.route import router
+
+        paths = client.get("/openapi.json").json()["paths"]
+        operation_ids = {
+            op["operationId"]
+            for path in paths.values()
+            for op in path.values()
+        }
+        assert operation_ids == {
+            r.name for r in router.routes if isinstance(r, APIRoute)
+        }
 
 
 if __name__ == "__main__":
