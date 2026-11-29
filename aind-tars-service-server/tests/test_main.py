@@ -3,6 +3,7 @@
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from httpx import Timeout
 from redis.asyncio.retry import Retry
 from redis.exceptions import ConnectionError, TimeoutError
 
@@ -27,6 +28,17 @@ class TestMain:
         """Tests client is instantiated correctly when redis_url None."""
         response = client.get("/healthcheck")
         assert 200 == response.status_code
+
+    def test_app_shares_tars_client(self):
+        """Tests the shared TARS client is created with explicit timeouts
+        and closed on shutdown."""
+        from aind_tars_service_server.main import app
+
+        with TestClient(app):
+            tars_client = app.state.tars_client
+            assert Timeout(8, connect=5) == tars_client.timeout
+            assert not tars_client.is_closed
+        assert tars_client.is_closed
 
     def test_operation_ids_are_route_names(self, client: TestClient):
         """Tests the OpenAPI operation ids, which the generated clients use

@@ -9,14 +9,20 @@ from httpx import AsyncClient
 class SessionHandler:
     """Handle pulling data from Sharepoint lists"""
 
-    def __init__(self, client: AsyncClient):
+    def __init__(
+        self, client: AsyncClient, headers: Optional[Dict[str, str]] = None
+    ):
         """
         Class constructor.
         Parameters
         ----------
         client : AsyncClient
+        headers : Optional[Dict[str, str]]
+          Sent with each request, e.g., the auth header when the client is
+          shared between requests.
         """
         self.client = client
+        self.headers = headers
 
     async def get_data(
         self, url: str, params: Optional[Dict[str, str]], limit: int = 0
@@ -38,7 +44,9 @@ class SessionHandler:
         """
 
         params_copy = {"page": "0"} if params is None else deepcopy(params)
-        response = await self.client.get(url=url, params=params_copy)
+        response = await self.client.get(
+            url=url, params=params_copy, headers=self.headers
+        )
         response.raise_for_status()
         all_data = []
         more_pages = response.json()["morePages"]
@@ -49,7 +57,9 @@ class SessionHandler:
         max_count = total_count if limit == 0 else min(total_count, limit)
         while more_pages and number_of_records < max_count:
             params_copy["page"] = page_num + 1
-            response = await self.client.get(url=url, params=params_copy)
+            response = await self.client.get(
+                url=url, params=params_copy, headers=self.headers
+            )
             response.raise_for_status()
             more_pages = response.json()["morePages"]
             page_num = response.json()["page"]

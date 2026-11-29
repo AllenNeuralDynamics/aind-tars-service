@@ -5,9 +5,8 @@ from typing import List
 
 from azure.core.credentials import AccessToken
 from azure.identity import ClientSecretCredential
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Request, status
 from fastapi_cache.decorator import cache
-from httpx import AsyncClient
 
 from aind_tars_service_server.configs import settings
 from aind_tars_service_server.handler import SessionHandler
@@ -67,6 +66,7 @@ async def get_access_token() -> str:
     response_model=List[PrepLotData],
 )
 async def get_viral_prep_lots(
+    request: Request,
     lot: str = Query(
         openapi_examples={
             "default": {
@@ -118,13 +118,14 @@ async def get_viral_prep_lots(
         "searchFields": "lot",
         "search": lot.strip(),
     }
-    async with AsyncClient(headers=headers) as client:
-        handler = SessionHandler(client=client)
-        raw_prep_lot_data = await handler.get_data(
-            url=settings.viral_prep_lots_url.unicode_string(),
-            params=query_params,
-            limit=limit,
-        )
+    handler = SessionHandler(
+        client=request.app.state.tars_client, headers=headers
+    )
+    raw_prep_lot_data = await handler.get_data(
+        url=settings.viral_prep_lots_url.unicode_string(),
+        params=query_params,
+        limit=limit,
+    )
     prep_lot_data = [PrepLotData.model_validate(r) for r in raw_prep_lot_data]
     return prep_lot_data
 
@@ -134,6 +135,7 @@ async def get_viral_prep_lots(
     response_model=List[MoleculeData],
 )
 async def get_molecules(
+    request: Request,
     name: str = Query(
         openapi_examples={
             "default": {
@@ -184,13 +186,14 @@ async def get_molecules(
         "searchFields": "name",
         "search": name.strip(),
     }
-    async with AsyncClient(headers=headers) as client:
-        handler = SessionHandler(client=client)
-        raw_molecule_data = await handler.get_data(
-            url=settings.molecules_url.unicode_string(),
-            params=query_params,
-            limit=limit,
-        )
+    handler = SessionHandler(
+        client=request.app.state.tars_client, headers=headers
+    )
+    raw_molecule_data = await handler.get_data(
+        url=settings.molecules_url.unicode_string(),
+        params=query_params,
+        limit=limit,
+    )
     molecule_data = [MoleculeData.model_validate(r) for r in raw_molecule_data]
     return molecule_data
 
@@ -200,6 +203,7 @@ async def get_molecules(
     response_model=List[VirusData],
 )
 async def get_viruses(
+    request: Request,
     name: str = Query(
         openapi_examples={
             "default": {
@@ -250,12 +254,13 @@ async def get_viruses(
         "searchFields": "aliases.name",
         "search": name.strip(),
     }
-    async with AsyncClient(headers=headers) as client:
-        handler = SessionHandler(client=client)
-        raw_virus_data = await handler.get_data(
-            url=settings.viruses_url.unicode_string(),
-            params=query_params,
-            limit=limit,
-        )
+    handler = SessionHandler(
+        client=request.app.state.tars_client, headers=headers
+    )
+    raw_virus_data = await handler.get_data(
+        url=settings.viruses_url.unicode_string(),
+        params=query_params,
+        limit=limit,
+    )
     virus_data = [VirusData.model_validate(r) for r in raw_virus_data]
     return virus_data

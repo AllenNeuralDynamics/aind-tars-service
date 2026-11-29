@@ -29,6 +29,22 @@ class TestSessionHandler:
         assert 2 == len(mock_get_prep_lot_multiple_pages.mock_calls)
         assert len(result) == 3
 
+    async def test_get_data_sends_headers(
+        self, mock_get_prep_lot_multiple_pages: AsyncMock
+    ):
+        """Tests the headers are sent with every page request, so a shared
+        client can be used."""
+        headers = {"Authorization": "Bearer abc"}
+        session_handler = SessionHandler(
+            client=mock_get_prep_lot_multiple_pages, headers=headers
+        )
+        await session_handler.get_data(
+            url="http://example.com", params={"pageSize": "2"}
+        )
+        calls = mock_get_prep_lot_multiple_pages.get.call_args_list
+        assert 2 == len(calls)
+        assert all(c.kwargs["headers"] == headers for c in calls)
+
     async def test_get_data_with_limit(
         self, mock_get_prep_lot_multiple_pages: AsyncMock
     ):

@@ -11,6 +11,7 @@ from fastapi.routing import APIRoute
 from fastapi_cache import FastAPICache
 from fastapi_cache.backends.inmemory import InMemoryBackend
 from fastapi_cache.backends.redis import RedisBackend
+from httpx import AsyncClient, Timeout
 
 # from redis import asyncio as aioredis  # noqa
 from redis.asyncio import from_url  # noqa
@@ -38,6 +39,10 @@ Service to pull data from TARS.
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """Init cache and add to lifespan of app"""
+    # Shared by all requests to TARS so they reuse connections instead of
+    # opening new ones for every request. The metadata service waits up to
+    # 10 seconds for TARS, so give up before then.
+    app.state.tars_client = AsyncClient(timeout=Timeout(8, connect=5))
     if settings.redis_url is not None:
         # Time out instead of hanging if Redis is unreachable, and replace
         # dead connections (e.g., after a Redis restart) instead of failing
@@ -53,6 +58,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     else:
         FastAPICache.init(InMemoryBackend(), prefix="fastapi-cache")
     yield
+    await app.state.tars_client.aclose()
 
 
 # noinspection PyTypeChecker
