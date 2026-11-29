@@ -1,5 +1,6 @@
 """Test routes"""
 
+import asyncio
 from typing import Any, Dict, List
 from unittest.mock import MagicMock, call, patch
 
@@ -21,6 +22,26 @@ class TestRoutes:
         response = client.get("/healthcheck")
         assert 200 == response.status_code
         assert "OK" == response.json()["status"]
+
+    @patch("aind_tars_service_server.route.ClientSecretCredential")
+    async def test_get_access_token_runs_off_event_loop(
+        self, mock_azure_credentials: MagicMock
+    ):
+        """Tests the blocking token request runs in a worker thread, not
+        on the event loop"""
+        running_loops = []
+
+        def get_token(*args):
+            """Record the event loop running in this thread, if any"""
+            try:
+                running_loops.append(asyncio.get_running_loop())
+            except RuntimeError:
+                running_loops.append(None)
+            return AccessToken(token="abc", expires_on=100)
+
+        mock_azure_credentials.return_value.get_token.side_effect = get_token
+        assert "abc" == await get_access_token()
+        assert [None] == running_loops
 
     @patch("aind_tars_service_server.route.ClientSecretCredential")
     async def test_get_access_token(self, mock_azure_credentials: MagicMock):

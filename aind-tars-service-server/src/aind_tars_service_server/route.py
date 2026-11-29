@@ -1,5 +1,6 @@
 """Module to handle endpoint responses"""
 
+from asyncio import to_thread
 from typing import List
 
 from azure.core.credentials import AccessToken
@@ -49,11 +50,15 @@ async def get_access_token() -> str:
     str
 
     """
-    credentials: AccessToken = ClientSecretCredential(
+    credential = ClientSecretCredential(
         tenant_id=settings.tenant_id,
         client_id=settings.client_id,
         client_secret=settings.client_secret.get_secret_value(),
-    ).get_token(settings.scope)
+    )
+    # get_token makes a blocking HTTP request, so keep it off the event loop
+    credentials: AccessToken = await to_thread(
+        credential.get_token, settings.scope
+    )
     return credentials.token
 
 
