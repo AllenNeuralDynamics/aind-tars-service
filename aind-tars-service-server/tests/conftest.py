@@ -19,6 +19,17 @@ patch(
 ).start()
 
 
+@pytest.fixture(autouse=True)
+def new_credential_per_test() -> Generator[None, Any, None]:
+    """Clear the shared credential, so each test gets a new one and
+    patches of ClientSecretCredential take effect."""
+    from aind_tars_service_server.route import get_credential
+
+    get_credential.cache_clear()
+    yield
+    get_credential.cache_clear()
+
+
 @pytest.fixture(scope="function")
 def mock_get_prep_lot_multiple_pages() -> AsyncMock:
     """Mock responses fetching pages from prep lot"""

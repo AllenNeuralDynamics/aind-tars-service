@@ -1,12 +1,13 @@
 """Module to handle endpoint responses"""
 
 from asyncio import to_thread
+from functools import lru_cache
+from threading import Lock
 from typing import List
 
 from azure.core.credentials import AccessToken
 from azure.identity import ClientSecretCredential
 from fastapi import APIRouter, Query, Request, status
-from fastapi_cache.decorator import cache
 
 from aind_tars_service_server.configs import settings
 from aind_tars_service_server.handler import SessionHandler
@@ -39,27 +40,61 @@ async def get_health() -> HealthCheck:
     return HealthCheck()
 
 
-@cache(expire=3500)
+# Held while getting a token, so when a new one is needed, one caller
+# requests it and concurrent callers wait for it instead of each requesting
+# their own
+_token_lock = Lock()
+
+
+@lru_cache(maxsize=1)
+def get_credential() -> ClientSecretCredential:
+    """
+    Credential shared by all requests. It keeps its access tokens in memory
+    and only requests a new one shortly before the current one expires.
+
+    Returns
+    -------
+    ClientSecretCredential
+
+    """
+    return ClientSecretCredential(
+        tenant_id=settings.tenant_id,
+        client_id=settings.client_id,
+        client_secret=settings.client_secret.get_secret_value(),
+    )
+
+
+def get_token(scope: str) -> AccessToken:
+    """
+    Get an access token for a scope from the shared credential. This can
+    make a blocking HTTP request, so call it from a worker thread.
+
+    Parameters
+    ----------
+    scope : str
+
+    Returns
+    -------
+    AccessToken
+
+    """
+    with _token_lock:
+        return get_credential().get_token(scope)
+
+
 async def get_access_token() -> str:
     """
-    Get access token from either Azure or cache. Token is valid for 60 minutes.
-    We set cache ttl to 3500 seconds.
+    Get an access token for TARS from the shared credential.
 
     Returns
     -------
     str
 
     """
-    credential = ClientSecretCredential(
-        tenant_id=settings.tenant_id,
-        client_id=settings.client_id,
-        client_secret=settings.client_secret.get_secret_value(),
-    )
-    # get_token makes a blocking HTTP request, so keep it off the event loop
-    credentials: AccessToken = await to_thread(
-        credential.get_token, settings.scope
-    )
-    return credentials.token
+    # get_token can make a blocking HTTP request, so keep it off the event
+    # loop
+    access_token = await to_thread(get_token, settings.scope)
+    return access_token.token
 
 
 @router.get(
