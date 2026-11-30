@@ -1,12 +1,12 @@
 """Module to handle endpoint responses"""
 
+from asyncio import to_thread
+from threading import Lock
 from typing import List
 
 from azure.core.credentials import AccessToken
 from azure.identity import ClientSecretCredential
-from fastapi import APIRouter, Query, status
-from fastapi_cache.decorator import cache
-from httpx import AsyncClient
+from fastapi import APIRouter, Query, Request, status
 
 from aind_tars_service_server.configs import settings
 from aind_tars_service_server.handler import SessionHandler
@@ -27,6 +27,7 @@ router = APIRouter()
     response_description="Return HTTP Status Code 200 (OK)",
     status_code=status.HTTP_200_OK,
     response_model=HealthCheck,
+    operation_id="get_health",
 )
 async def get_health() -> HealthCheck:
     """
@@ -38,30 +39,59 @@ async def get_health() -> HealthCheck:
     return HealthCheck()
 
 
-@cache(expire=3500)
-async def get_access_token() -> str:
+# Held while getting a token, so when a new one is needed, one caller
+# requests it and concurrent callers wait for it instead of each requesting
+# their own
+_token_lock = Lock()
+
+
+def get_token(credential: ClientSecretCredential, scope: str) -> AccessToken:
     """
-    Get access token from either Azure or cache. Token is valid for 60 minutes.
-    We set cache ttl to 3500 seconds.
+    Get an access token for a scope from the shared credential. This can
+    make a blocking HTTP request, so call it from a worker thread.
+
+    Parameters
+    ----------
+    credential : ClientSecretCredential
+      The credential shared by all requests, created in the app lifespan.
+    scope : str
+
+    Returns
+    -------
+    AccessToken
+
+    """
+    with _token_lock:
+        return credential.get_token(scope)
+
+
+async def get_access_token(credential: ClientSecretCredential) -> str:
+    """
+    Get an access token for TARS from the shared credential.
+
+    Parameters
+    ----------
+    credential : ClientSecretCredential
+      The credential shared by all requests, created in the app lifespan.
 
     Returns
     -------
     str
 
     """
-    credentials: AccessToken = ClientSecretCredential(
-        tenant_id=settings.tenant_id,
-        client_id=settings.client_id,
-        client_secret=settings.client_secret.get_secret_value(),
-    ).get_token(settings.scope)
-    return credentials.token
+    # get_token can make a blocking HTTP request, so keep it off the event
+    # loop
+    access_token = await to_thread(get_token, credential, settings.scope)
+    return access_token.token
 
 
 @router.get(
     "/viral_prep_lots",
     response_model=List[PrepLotData],
+    operation_id="get_viral_prep_lots",
 )
 async def get_viral_prep_lots(
+    request: Request,
     lot: str = Query(
         openapi_examples={
             "default": {
@@ -101,7 +131,7 @@ async def get_viral_prep_lots(
     ## TARS Endpoint to retrieve viral prep lot data.
     Retrieves viral prep lot information from TARS for a prep_lot_id.
     """
-    bearer_token = await get_access_token()
+    bearer_token = await get_access_token(request.app.state.credential)
     headers = {
         "Authorization": f"Bearer {bearer_token}",
         "Content-Type": "application/json",
@@ -113,13 +143,14 @@ async def get_viral_prep_lots(
         "searchFields": "lot",
         "search": lot.strip(),
     }
-    async with AsyncClient(headers=headers) as client:
-        handler = SessionHandler(client=client)
-        raw_prep_lot_data = await handler.get_data(
-            url=settings.viral_prep_lots_url.unicode_string(),
-            params=query_params,
-            limit=limit,
-        )
+    handler = SessionHandler(
+        client=request.app.state.tars_client, headers=headers
+    )
+    raw_prep_lot_data = await handler.get_data(
+        url=settings.viral_prep_lots_url.unicode_string(),
+        params=query_params,
+        limit=limit,
+    )
     prep_lot_data = [PrepLotData.model_validate(r) for r in raw_prep_lot_data]
     return prep_lot_data
 
@@ -127,8 +158,10 @@ async def get_viral_prep_lots(
 @router.get(
     "/molecules",
     response_model=List[MoleculeData],
+    operation_id="get_molecules",
 )
 async def get_molecules(
+    request: Request,
     name: str = Query(
         openapi_examples={
             "default": {
@@ -167,7 +200,7 @@ async def get_molecules(
     """
     ## TARS Endpoint to molecule data.
     """
-    bearer_token = await get_access_token()
+    bearer_token = await get_access_token(request.app.state.credential)
     headers = {
         "Authorization": f"Bearer {bearer_token}",
         "Content-Type": "application/json",
@@ -179,13 +212,14 @@ async def get_molecules(
         "searchFields": "name",
         "search": name.strip(),
     }
-    async with AsyncClient(headers=headers) as client:
-        handler = SessionHandler(client=client)
-        raw_molecule_data = await handler.get_data(
-            url=settings.molecules_url.unicode_string(),
-            params=query_params,
-            limit=limit,
-        )
+    handler = SessionHandler(
+        client=request.app.state.tars_client, headers=headers
+    )
+    raw_molecule_data = await handler.get_data(
+        url=settings.molecules_url.unicode_string(),
+        params=query_params,
+        limit=limit,
+    )
     molecule_data = [MoleculeData.model_validate(r) for r in raw_molecule_data]
     return molecule_data
 
@@ -193,8 +227,10 @@ async def get_molecules(
 @router.get(
     "/viruses",
     response_model=List[VirusData],
+    operation_id="get_viruses",
 )
 async def get_viruses(
+    request: Request,
     name: str = Query(
         openapi_examples={
             "default": {
@@ -233,7 +269,7 @@ async def get_viruses(
     """
     ## TARS Endpoint to virus data.
     """
-    bearer_token = await get_access_token()
+    bearer_token = await get_access_token(request.app.state.credential)
     headers = {
         "Authorization": f"Bearer {bearer_token}",
         "Content-Type": "application/json",
@@ -245,12 +281,13 @@ async def get_viruses(
         "searchFields": "aliases.name",
         "search": name.strip(),
     }
-    async with AsyncClient(headers=headers) as client:
-        handler = SessionHandler(client=client)
-        raw_virus_data = await handler.get_data(
-            url=settings.viruses_url.unicode_string(),
-            params=query_params,
-            limit=limit,
-        )
+    handler = SessionHandler(
+        client=request.app.state.tars_client, headers=headers
+    )
+    raw_virus_data = await handler.get_data(
+        url=settings.viruses_url.unicode_string(),
+        params=query_params,
+        limit=limit,
+    )
     virus_data = [VirusData.model_validate(r) for r in raw_virus_data]
     return virus_data

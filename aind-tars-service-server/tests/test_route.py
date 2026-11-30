@@ -1,7 +1,9 @@
 """Test routes"""
 
+import asyncio
+import time
 from typing import Any, Dict, List
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from azure.core.credentials import AccessToken
@@ -22,22 +24,57 @@ class TestRoutes:
         assert 200 == response.status_code
         assert "OK" == response.json()["status"]
 
-    @patch("aind_tars_service_server.route.ClientSecretCredential")
-    async def test_get_access_token(self, mock_azure_credentials: MagicMock):
-        """Tests get_access_token method"""
-        mock_azure_credentials.return_value.get_token.return_value = (
-            AccessToken(token="abc", expires_on=100)
+    async def test_get_access_token_concurrent_calls(self):
+        """Tests concurrent calls get tokens from the credential one at a
+        time, so a new token is only requested once"""
+        in_flight = []
+        overlapped = []
+
+        def get_token(*args):
+            """Record whether another get_token call was running"""
+            overlapped.append(bool(in_flight))
+            in_flight.append(1)
+            time.sleep(0.001)
+            in_flight.pop()
+            return AccessToken(token="abc", expires_on=100)
+
+        credential = MagicMock()
+        credential.get_token.side_effect = get_token
+        tokens = await asyncio.gather(
+            *[get_access_token(credential) for _ in range(32)]
         )
-        token = await get_access_token()
-        mock_azure_credentials.assert_has_calls(
-            [
-                call(
-                    tenant_id="tenant_id",
-                    client_id="client_id",
-                    client_secret="client_secret",
-                ),
-                call().get_token("http://example.com/scope"),
-            ]
+        assert ["abc"] * 32 == tokens
+        assert 32 == credential.get_token.call_count
+        assert not any(overlapped)
+
+    async def test_get_access_token_runs_off_event_loop(self):
+        """Tests the blocking token request runs in a worker thread, not
+        on the event loop"""
+        running_loops = []
+
+        def get_token(*args):
+            """Record the event loop running in this thread, if any"""
+            try:
+                running_loops.append(asyncio.get_running_loop())
+            except RuntimeError:
+                running_loops.append(None)
+            return AccessToken(token="abc", expires_on=100)
+
+        credential = MagicMock()
+        credential.get_token.side_effect = get_token
+        assert "abc" == await get_access_token(credential)
+        assert [None] == running_loops
+
+    async def test_get_access_token(self):
+        """Tests get_access_token requests the TARS scope from the
+        credential"""
+        credential = MagicMock()
+        credential.get_token.return_value = AccessToken(
+            token="abc", expires_on=100
+        )
+        token = await get_access_token(credential)
+        credential.get_token.assert_called_once_with(
+            "http://example.com/scope"
         )
         assert "abc" == token
 
@@ -59,7 +96,9 @@ class TestRoutes:
 
         assert 200 == response.status_code
         assert len(response.json()) == 1
-        mock_get_access_token.assert_called_once()
+        mock_get_access_token.assert_called_once_with(
+            client.app.state.credential
+        )
 
     @patch("aind_tars_service_server.route.get_access_token")
     @patch("aind_tars_service_server.handler.SessionHandler.get_data")
@@ -79,7 +118,9 @@ class TestRoutes:
 
         assert 200 == response.status_code
         assert len(response.json()) == 1
-        mock_get_access_token.assert_called_once()
+        mock_get_access_token.assert_called_once_with(
+            client.app.state.credential
+        )
 
     @patch("aind_tars_service_server.route.get_access_token")
     @patch("aind_tars_service_server.handler.SessionHandler.get_data")
@@ -100,7 +141,9 @@ class TestRoutes:
 
         assert 200 == response.status_code
         assert len(response.json()) == 1
-        mock_get_access_token.assert_called_once()
+        mock_get_access_token.assert_called_once_with(
+            client.app.state.credential
+        )
 
 
 if __name__ == "__main__":
