@@ -21,6 +21,7 @@ dependencies = [
     'aind-settings-utils>=0.1.0',
     'fastapi[standard]>=0.114.0',
     'azure-identity>=1.15.0',
+    'fastapi-cache2[redis]>=0.2.2',
     'httpx',
     'python-json-logger',
     'PyYAML'

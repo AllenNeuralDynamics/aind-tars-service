@@ -6,6 +6,8 @@ import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from httpx import Timeout
+from redis.asyncio.retry import Retry
+from redis.exceptions import ConnectionError, TimeoutError
 
 
 class TestMain:
@@ -30,6 +32,23 @@ class TestMain:
             mock_credential.return_value.close.assert_not_called()
         assert tars_client.is_closed
         mock_credential.return_value.close.assert_called_once()
+
+    def test_app_with_in_memory_cache(self, client: TestClient):
+        """Tests the app starts with an in-memory cache when redis_url is
+        None."""
+        assert 200 == client.get("/healthcheck").status_code
+
+    def test_app_with_redis(self, client_with_redis: TestClient):
+        """Tests Redis is set up to fail fast when redis_url is set."""
+        from aind_tars_service_server import main
+
+        assert 200 == client_with_redis.get("/healthcheck").status_code
+        kwargs = main.from_url.call_args.kwargs
+        assert 1 == kwargs["socket_timeout"]
+        assert 1 == kwargs["socket_connect_timeout"]
+        assert 30 == kwargs["health_check_interval"]
+        assert isinstance(kwargs["retry"], Retry)
+        assert [ConnectionError, TimeoutError] == kwargs["retry_on_error"]
 
     def test_operation_ids_are_route_names(self, client: TestClient):
         """Tests the OpenAPI operation ids, which the generated clients use

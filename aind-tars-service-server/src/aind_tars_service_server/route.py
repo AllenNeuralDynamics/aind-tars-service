@@ -2,11 +2,14 @@
 
 from asyncio import to_thread
 from threading import Lock
-from typing import List
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from azure.core.credentials import AccessToken
 from azure.identity import ClientSecretCredential
-from fastapi import APIRouter, Query, Request, status
+from fastapi import APIRouter, Query, Request, Response, status
+from fastapi_cache.decorator import cache
+from fastapi_cache.key_builder import default_key_builder
+from starlette.datastructures import State
 
 from aind_tars_service_server.configs import settings
 from aind_tars_service_server.handler import SessionHandler
@@ -85,6 +88,66 @@ async def get_access_token(credential: ClientSecretCredential) -> str:
     return access_token.token
 
 
+def key_builder_without_state(
+    func: Callable[..., Any],
+    namespace: str = "",
+    *,
+    request: Optional[Request] = None,
+    response: Optional[Response] = None,
+    args: Tuple[Any, ...],
+    kwargs: Dict[str, Any],
+) -> str:
+    """
+    Build the default cache key, leaving out the app state. Its repr holds
+    its memory address, so each process would otherwise get its own key.
+
+    Returns
+    -------
+    str
+
+    """
+    return default_key_builder(
+        func,
+        namespace,
+        request=request,
+        response=response,
+        args=args,
+        kwargs={k: v for k, v in kwargs.items() if k != "app_state"},
+    )
+
+
+# Cached for 30 minutes. A cache hit needs neither TARS nor Azure, so
+# recently requested records are still served during brief outages.
+@cache(expire=1800, key_builder=key_builder_without_state)
+async def get_tars_data(
+    app_state: State, url: str, params: Dict[str, str], limit: int
+) -> List[Dict[str, Any]]:
+    """
+    Get records from TARS, using the client and credential shared by all
+    requests. Call it with keyword arguments, so the cache key is the same.
+
+    Parameters
+    ----------
+    app_state : State
+      The app state holding the shared TARS client and Azure credential.
+    url : str
+    params : Dict[str, str]
+    limit : int
+
+    Returns
+    -------
+    List[Dict[str, Any]]
+
+    """
+    bearer_token = await get_access_token(app_state.credential)
+    headers = {
+        "Authorization": f"Bearer {bearer_token}",
+        "Content-Type": "application/json",
+    }
+    handler = SessionHandler(client=app_state.tars_client, headers=headers)
+    return await handler.get_data(url=url, params=params, limit=limit)
+
+
 @router.get(
     "/viral_prep_lots",
     response_model=List[PrepLotData],
@@ -131,11 +194,6 @@ async def get_viral_prep_lots(
     ## TARS Endpoint to retrieve viral prep lot data.
     Retrieves viral prep lot information from TARS for a prep_lot_id.
     """
-    bearer_token = await get_access_token(request.app.state.credential)
-    headers = {
-        "Authorization": f"Bearer {bearer_token}",
-        "Content-Type": "application/json",
-    }
     query_params = {
         "pageSize": str(page_size),
         "order": "1",
@@ -143,10 +201,8 @@ async def get_viral_prep_lots(
         "searchFields": "lot",
         "search": lot.strip(),
     }
-    handler = SessionHandler(
-        client=request.app.state.tars_client, headers=headers
-    )
-    raw_prep_lot_data = await handler.get_data(
+    raw_prep_lot_data = await get_tars_data(
+        app_state=request.app.state,
         url=settings.viral_prep_lots_url.unicode_string(),
         params=query_params,
         limit=limit,
@@ -200,11 +256,6 @@ async def get_molecules(
     """
     ## TARS Endpoint to molecule data.
     """
-    bearer_token = await get_access_token(request.app.state.credential)
-    headers = {
-        "Authorization": f"Bearer {bearer_token}",
-        "Content-Type": "application/json",
-    }
     query_params = {
         "pageSize": str(page_size),
         "order": "1",
@@ -212,10 +263,8 @@ async def get_molecules(
         "searchFields": "name",
         "search": name.strip(),
     }
-    handler = SessionHandler(
-        client=request.app.state.tars_client, headers=headers
-    )
-    raw_molecule_data = await handler.get_data(
+    raw_molecule_data = await get_tars_data(
+        app_state=request.app.state,
         url=settings.molecules_url.unicode_string(),
         params=query_params,
         limit=limit,
@@ -269,11 +318,6 @@ async def get_viruses(
     """
     ## TARS Endpoint to virus data.
     """
-    bearer_token = await get_access_token(request.app.state.credential)
-    headers = {
-        "Authorization": f"Bearer {bearer_token}",
-        "Content-Type": "application/json",
-    }
     query_params = {
         "pageSize": str(page_size),
         "order": "1",
@@ -281,10 +325,8 @@ async def get_viruses(
         "searchFields": "aliases.name",
         "search": name.strip(),
     }
-    handler = SessionHandler(
-        client=request.app.state.tars_client, headers=headers
-    )
-    raw_virus_data = await handler.get_data(
+    raw_virus_data = await get_tars_data(
+        app_state=request.app.state,
         url=settings.viruses_url.unicode_string(),
         params=query_params,
         limit=limit,
