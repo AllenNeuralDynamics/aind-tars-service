@@ -1,9 +1,10 @@
 """Module for settings to connect to TARS backend"""
 
+from typing import Optional
 from urllib.parse import urljoin
 
 from aind_settings_utils.aws import SecretsManagerBaseSettings
-from pydantic import Field, HttpUrl, SecretStr
+from pydantic import Field, HttpUrl, RedisDsn, SecretStr
 from pydantic_settings import SettingsConfigDict
 
 
@@ -21,6 +22,12 @@ class Settings(SecretsManagerBaseSettings):
     )
     scope: str = Field(..., description="Scope")
     resource: HttpUrl = Field(..., description="Resource")
+    redis_url: Optional[RedisDsn] = Field(
+        default=None,
+        description=(
+            "Redis URL for caching (optional, defaults to in-memory cache)"
+        ),
+    )
 
     @property
     def viral_prep_lots_url(self) -> HttpUrl:

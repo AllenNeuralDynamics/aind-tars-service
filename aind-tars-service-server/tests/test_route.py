@@ -8,9 +8,13 @@ from unittest.mock import MagicMock, patch
 import pytest
 from azure.core.credentials import AccessToken
 from fastapi.testclient import TestClient
+from httpx import HTTPStatusError, Request, Response
+from starlette.datastructures import State
 
 from aind_tars_service_server.route import (
     get_access_token,
+    get_tars_data,
+    key_builder_without_state,
 )
 
 
@@ -144,6 +148,85 @@ class TestRoutes:
         mock_get_access_token.assert_called_once_with(
             client.app.state.credential
         )
+
+
+@pytest.mark.asyncio
+@patch("aind_tars_service_server.route.get_access_token")
+@patch("aind_tars_service_server.handler.SessionHandler.get_data")
+class TestCache:
+    """Test TARS responses are cached."""
+
+    async def test_repeated_request_is_cached(
+        self,
+        mock_get_data: MagicMock,
+        mock_get_access_token: MagicMock,
+        client: TestClient,
+        mock_prep_lot_data: List[Dict[str, Any]],
+    ):
+        """Tests a repeated request is served from the cache, without
+        calling TARS or Azure again, and a different lot isn't."""
+        mock_get_access_token.return_value = "abc123"
+        mock_get_data.return_value = mock_prep_lot_data
+
+        first = client.get("/viral_prep_lots", params={"lot": "VT3214g"})
+        second = client.get("/viral_prep_lots", params={"lot": "VT3214g"})
+
+        assert 200 == second.status_code
+        assert first.json() == second.json()
+        mock_get_data.assert_called_once()
+        mock_get_access_token.assert_called_once()
+
+        client.get("/viral_prep_lots", params={"lot": "VT0000g"})
+        assert 2 == mock_get_data.call_count
+
+    async def test_errors_are_not_cached(
+        self,
+        mock_get_data: MagicMock,
+        mock_get_access_token: MagicMock,
+        mock_virus_data: List[Dict[str, Any]],
+    ):
+        """Tests a failed request isn't cached, so the next one asks TARS
+        again."""
+        mock_get_access_token.return_value = "abc123"
+        error = HTTPStatusError(
+            "502",
+            request=Request("GET", "http://example.com"),
+            response=Response(502),
+        )
+        mock_get_data.side_effect = [error, mock_virus_data]
+        kwargs = {
+            "app_state": State({"credential": None, "tars_client": None}),
+            "url": "http://example.com/api/v1/Viruses",
+            "params": {"search": "VIR300002_PHPeB"},
+            "limit": 1,
+        }
+
+        with pytest.raises(HTTPStatusError):
+            await get_tars_data(**kwargs)
+        assert mock_virus_data == await get_tars_data(**kwargs)
+        assert 2 == mock_get_data.call_count
+
+    async def test_cache_key_ignores_app_state(
+        self, mock_get_data: MagicMock, mock_get_access_token: MagicMock
+    ):
+        """Tests requests from different processes share a cache key, since
+        each process has its own app state."""
+
+        def key(app_state: State) -> str:
+            """Cache key for one request from an app state."""
+            return key_builder_without_state(
+                get_tars_data,
+                args=(),
+                kwargs={
+                    "app_state": app_state,
+                    "url": "http://example.com",
+                    "params": {"search": "VT3214g"},
+                    "limit": 1,
+                },
+            )
+
+        first_state, second_state = State(), State()
+        assert key(first_state) == key(second_state)
 
 
 if __name__ == "__main__":
