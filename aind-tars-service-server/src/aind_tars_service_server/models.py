@@ -1,7 +1,7 @@
 """Module for defining models from TARS"""
 
 from datetime import datetime
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, Field
 
@@ -71,7 +71,7 @@ class Titers(DataModel):
     notes: Optional[str] = Field(default=None)
     isPreferred: Optional[bool] = Field(default=None)
     thawedCount: Optional[int] = Field(default=None)
-    result: Optional[int] = Field(default=None)
+    result: Optional[Union[int, float]] = Field(default=None)
     titerType: Optional[Any] = Field(default=None)
 
 
