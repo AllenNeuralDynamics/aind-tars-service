@@ -14,7 +14,7 @@ Name | Type | Description | Notes
 **notes** | **str** |  | [optional] 
 **is_preferred** | **bool** |  | [optional] 
 **thawed_count** | **int** |  | [optional] 
-**result** | **int** |  | [optional] 
+**result** | [**Result**](Result.md) |  | [optional] 
 **titer_type** | [**AnyOf**](AnyOf.md) |  | [optional] 
 
 ## Example

@@ -19,6 +19,7 @@ aind_tars_service_async_client/models/http_validation_error.py
 aind_tars_service_async_client/models/molecule_data.py
 aind_tars_service_async_client/models/molecule_type.py
 aind_tars_service_async_client/models/prep_lot_data.py
+aind_tars_service_async_client/models/result.py
 aind_tars_service_async_client/models/species.py
 aind_tars_service_async_client/models/targeted_cell_population.py
 aind_tars_service_async_client/models/targeted_roi.py
@@ -38,6 +39,7 @@ docs/HealthcheckApi.md
 docs/MoleculeData.md
 docs/MoleculeType.md
 docs/PrepLotData.md
+docs/Result.md
 docs/Species.md
 docs/TargetedCellPopulation.md
 docs/TargetedRoi.md
@@ -62,6 +64,7 @@ test/test_http_validation_error.py
 test/test_molecule_data.py
 test/test_molecule_type.py
 test/test_prep_lot_data.py
+test/test_result.py
 test/test_species.py
 test/test_targeted_cell_population.py
 test/test_targeted_roi.py
