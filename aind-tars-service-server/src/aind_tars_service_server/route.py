@@ -2,7 +2,7 @@
 
 from asyncio import to_thread
 from threading import Lock
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple, TypeVar
 
 from azure.core.credentials import AccessToken
 from azure.identity import ClientSecretCredential
@@ -21,6 +21,43 @@ from aind_tars_service_server.models import (
 )
 
 router = APIRouter()
+
+# TARS search matches substrings, so fetch up to this many matches and
+# return the exact one first
+MATCH_PAGE_SIZE = 50
+
+T = TypeVar("T")
+
+
+def exact_matches_first(
+    records: List[T], query: str, names: Callable[[T], List[Optional[str]]]
+) -> List[T]:
+    """
+    Order records with a name equal to the query first, ignoring case and
+    surrounding spaces. Otherwise keep TARS's order.
+
+    Parameters
+    ----------
+    records : List[T]
+    query : str
+    names : Callable[[T], List[Optional[str]]]
+      Returns the names of a record to compare to the query.
+
+    Returns
+    -------
+    List[T]
+
+    """
+    target = query.strip().casefold()
+
+    def is_exact(record: T) -> bool:
+        """Whether one of the record's names equals the query"""
+        return any(
+            n is not None and n.strip().casefold() == target
+            for n in names(record)
+        )
+
+    return sorted(records, key=lambda r: not is_exact(r))
 
 
 @router.get(
@@ -195,7 +232,7 @@ async def get_viral_prep_lots(
     Retrieves viral prep lot information from TARS for a prep_lot_id.
     """
     query_params = {
-        "pageSize": str(page_size),
+        "pageSize": str(max(page_size, MATCH_PAGE_SIZE)),
         "order": "1",
         "orderBy": "id",
         "searchFields": "lot",
@@ -205,10 +242,14 @@ async def get_viral_prep_lots(
         app_state=request.app.state,
         url=settings.viral_prep_lots_url.unicode_string(),
         params=query_params,
-        limit=limit,
+        limit=max(limit, MATCH_PAGE_SIZE) if limit else 0,
     )
-    prep_lot_data = [PrepLotData.model_validate(r) for r in raw_prep_lot_data]
-    return prep_lot_data
+    prep_lot_data = exact_matches_first(
+        [PrepLotData.model_validate(r) for r in raw_prep_lot_data],
+        lot,
+        lambda r: [r.lot],
+    )
+    return prep_lot_data[:limit] if limit else prep_lot_data
 
 
 @router.get(
@@ -257,7 +298,7 @@ async def get_molecules(
     ## TARS Endpoint to molecule data.
     """
     query_params = {
-        "pageSize": str(page_size),
+        "pageSize": str(max(page_size, MATCH_PAGE_SIZE)),
         "order": "1",
         "orderBy": "id",
         "searchFields": "name",
@@ -267,10 +308,15 @@ async def get_molecules(
         app_state=request.app.state,
         url=settings.molecules_url.unicode_string(),
         params=query_params,
-        limit=limit,
+        limit=max(limit, MATCH_PAGE_SIZE) if limit else 0,
     )
-    molecule_data = [MoleculeData.model_validate(r) for r in raw_molecule_data]
-    return molecule_data
+    # Molecules have no top-level name; TARS matches their aliases
+    molecule_data = exact_matches_first(
+        [MoleculeData.model_validate(r) for r in raw_molecule_data],
+        name,
+        lambda r: [a.name for a in r.aliases],
+    )
+    return molecule_data[:limit] if limit else molecule_data
 
 
 @router.get(
@@ -319,7 +365,7 @@ async def get_viruses(
     ## TARS Endpoint to virus data.
     """
     query_params = {
-        "pageSize": str(page_size),
+        "pageSize": str(max(page_size, MATCH_PAGE_SIZE)),
         "order": "1",
         "orderBy": "id",
         "searchFields": "aliases.name",
@@ -329,7 +375,11 @@ async def get_viruses(
         app_state=request.app.state,
         url=settings.viruses_url.unicode_string(),
         params=query_params,
-        limit=limit,
+        limit=max(limit, MATCH_PAGE_SIZE) if limit else 0,
     )
-    virus_data = [VirusData.model_validate(r) for r in raw_virus_data]
-    return virus_data
+    virus_data = exact_matches_first(
+        [VirusData.model_validate(r) for r in raw_virus_data],
+        name,
+        lambda r: [a.name for a in r.aliases],
+    )
+    return virus_data[:limit] if limit else virus_data

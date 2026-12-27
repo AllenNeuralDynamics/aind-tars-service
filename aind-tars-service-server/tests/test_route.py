@@ -149,6 +149,112 @@ class TestRoutes:
             client.app.state.credential
         )
 
+    @patch("aind_tars_service_server.route.get_access_token")
+    @patch("aind_tars_service_server.handler.SessionHandler.get_data")
+    async def test_get_viral_prep_lot_exact_match_first(
+        self,
+        mock_get_data: MagicMock,
+        mock_get_access_token: MagicMock,
+        client: TestClient,
+        mock_prep_lot_data: List[Dict[str, Any]],
+    ):
+        """Tests the exact lot is returned when a substring match comes
+        first, and a page of matches is requested"""
+        mock_get_access_token.return_value = "abc123"
+        longer = {**mock_prep_lot_data[0], "id": "1", "lot": "VT3214g_2"}
+        exact = {**mock_prep_lot_data[0], "id": "2", "lot": "vt3214G "}
+        mock_get_data.return_value = [longer, exact]
+
+        response = client.get("/viral_prep_lots", params={"lot": "VT3214g"})
+
+        assert 200 == response.status_code
+        assert ["2"] == [r["id"] for r in response.json()]
+        kwargs = mock_get_data.call_args.kwargs
+        assert "50" == kwargs["params"]["pageSize"]
+        assert 50 == kwargs["limit"]
+
+    @patch("aind_tars_service_server.route.get_access_token")
+    @patch("aind_tars_service_server.handler.SessionHandler.get_data")
+    async def test_get_viral_prep_lot_no_exact_match(
+        self,
+        mock_get_data: MagicMock,
+        mock_get_access_token: MagicMock,
+        client: TestClient,
+        mock_prep_lot_data: List[Dict[str, Any]],
+    ):
+        """Tests the first substring match is returned without an exact
+        match, and limit=0 returns every match"""
+        mock_get_access_token.return_value = "abc123"
+        first = {**mock_prep_lot_data[0], "id": "1", "lot": "VT3214g_1"}
+        second = {**mock_prep_lot_data[0], "id": "2", "lot": "VT3214g_2"}
+        mock_get_data.return_value = [first, second]
+
+        response = client.get("/viral_prep_lots", params={"lot": "VT3214g"})
+        response_all = client.get(
+            "/viral_prep_lots", params={"lot": "VT3214g", "limit": 0}
+        )
+
+        assert ["1"] == [r["id"] for r in response.json()]
+        assert ["1", "2"] == [r["id"] for r in response_all.json()]
+        assert 0 == mock_get_data.call_args.kwargs["limit"]
+
+    @patch("aind_tars_service_server.route.get_access_token")
+    @patch("aind_tars_service_server.handler.SessionHandler.get_data")
+    async def test_get_virus_exact_match_first(
+        self,
+        mock_get_data: MagicMock,
+        mock_get_access_token: MagicMock,
+        client: TestClient,
+        mock_virus_data: List[Dict[str, Any]],
+    ):
+        """Tests the virus with an exact alias is returned when a substring
+        match comes first"""
+        mock_get_access_token.return_value = "abc123"
+        longer = {
+            **mock_virus_data[0],
+            "id": "1",
+            "aliases": [{"name": "AiV12017_PHPeB_2", "isPreferred": True}],
+        }
+        exact = {
+            **mock_virus_data[0],
+            "id": "2",
+            "aliases": [
+                {"name": None},
+                {"name": "AiV12017_PHPeB", "isPreferred": True},
+            ],
+        }
+        mock_get_data.return_value = [longer, exact]
+
+        response = client.get("/viruses", params={"name": "AiV12017_PHPeB"})
+
+        assert 200 == response.status_code
+        assert ["2"] == [r["id"] for r in response.json()]
+
+    @patch("aind_tars_service_server.route.get_access_token")
+    @patch("aind_tars_service_server.handler.SessionHandler.get_data")
+    async def test_get_molecules_exact_match_first(
+        self,
+        mock_get_data: MagicMock,
+        mock_get_access_token: MagicMock,
+        client: TestClient,
+        mock_molecule_data: List[Dict[str, Any]],
+    ):
+        """Tests the molecule with an exact alias is returned when a
+        substring match comes first"""
+        mock_get_access_token.return_value = "abc123"
+        longer = {
+            **mock_molecule_data[0],
+            "id": "1",
+            "aliases": [{"name": "AiP11090"}],
+        }
+        exact = {**mock_molecule_data[0], "id": "2"}
+        mock_get_data.return_value = [longer, exact]
+
+        response = client.get("/molecules", params={"name": "AiP1109"})
+
+        assert 200 == response.status_code
+        assert ["2"] == [r["id"] for r in response.json()]
+
 
 @pytest.mark.asyncio
 @patch("aind_tars_service_server.route.get_access_token")
